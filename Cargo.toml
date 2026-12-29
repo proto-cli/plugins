@@ -55,6 +55,7 @@ members = [
     "storage",
     "todo",
     "tmp",
+    "upload",
     "tree-view",
     "venv",
     "webhook",

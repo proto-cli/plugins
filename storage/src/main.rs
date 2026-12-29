@@ -230,13 +230,23 @@ fn scan_all() {
         println!("  {} {} — that's a lot of space!", warn(""), format_size(total).style(Theme::HOT));
     }
     println!();
-    println!("  Run subcommands to clean specific categories:");
-    println!("    {} storage clean-cache", muted("$"));
-    println!("    {} storage docker", muted("$"));
-    println!("    {} storage artifacts", muted("$"));
-    println!("    {} storage duplicates", muted("$"));
-    println!("    {} storage git-bloat", muted("$"));
-    println!("    {} storage coredumps", muted("$"));
+    let options: Vec<String> = cats.iter().filter(|c| c.size > 0).map(|c| format!("{}  {}", c.name, format_size(c.size))).collect();
+    let choices: Vec<&Category> = cats.iter().filter(|c| c.size > 0).collect();
+    if options.is_empty() { println!("  Nothing eligible for cleanup."); return; }
+    println!("\nChoose categories to clean (space toggles, enter confirms):");
+    let selected = dialoguer::MultiSelect::with_theme(&dialoguer::theme::ColorfulTheme::default()).items(&options).interact().unwrap_or_default();
+    for i in selected {
+        match choices[i].name {
+            "Package/tool caches" => clean_cache(),
+            "Docker" => clean_docker(),
+            "Dev build artifacts" => clean_artifacts(None, false),
+            "System journal" | "Core dumps & crashes" | "Old packages/snapshots" | "Trash" => {
+                println!("\n{} selected; use the focused cleanup below.", choices[i].name);
+                match choices[i].name { "System journal" => clean_coredumps(), "Core dumps & crashes" => clean_coredumps(), "Old packages/snapshots" => clean_cache(), "Trash" => clean_trash(), _ => {} }
+            }
+            _ => {}
+        }
+    }
 }
 
 // ── Clean-Cache ────────────────────────────────────────────────────────────
@@ -254,6 +264,10 @@ fn cache_targets() -> Vec<(u64, String, Option<PathBuf>, bool)> {
         ("go build cache", Some(home.join(".cache/go-build")), false),
         ("gradle cache", Some(home.join(".gradle/caches")), false),
         ("yay/paru AUR build", Some(home.join(".cache/yay")), false),
+        ("paru build cache", Some(home.join(".cache/paru/clone")), false),
+        ("pacman package cache", Some(PathBuf::from("/var/cache/pacman/pkg")), true),
+        ("thumbnail cache", Some(home.join(".cache/thumbnails")), false),
+        ("Steam shader cache", Some(home.join(".local/share/Steam/steamapps/shadercache")), false),
         ("paru cache", Some(home.join(".cache/paru")), false),
         ("pacman pkg cache", Some(PathBuf::from("/var/cache/pacman/pkg")), true),
         ("apt archives", Some(PathBuf::from("/var/cache/apt/archives")), true),
@@ -264,6 +278,13 @@ fn cache_targets() -> Vec<(u64, String, Option<PathBuf>, bool)> {
         let size = path.as_ref().map(|p| dir_size(p)).unwrap_or(0);
         (size, label.to_string(), path, sudo)
     }).collect()
+}
+
+fn clean_trash() {
+    let path=dirs::home_dir().unwrap_or_default().join(".local/share/Trash");
+    let size=dir_size(&path);
+    if size==0 { println!("  Trash is empty."); return; }
+    if confirm_clean("Trash",size) { if remove_dir(&path,false) { println!("  {} Trash",success("")); } else { println!("  {} Trash",error("")); } }
 }
 
 fn clean_cache() {
